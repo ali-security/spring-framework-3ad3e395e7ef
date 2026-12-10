@@ -1,0 +1,166 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Seal build of org.springframework.context (spring-context) 3.0.7.RELEASE.
+
+  Upstream builds with spring-build (Ant 1.8.2 + Ivy): build-spring-framework/build.xml
+  publishes asm, core, beans, aop, expression, instrument to the integration repo, and
+  org.springframework.context's `ant jar test` compiles with ECJ (build.compiler =
+  org.eclipse.jdt.core.JDTCompilerAdapter, source/target 1.5, "-enableJavadoc -warn:none")
+  and runs JUnit batchtest on **/*Test.class + **/*Tests.class minus **/Abstract*.class.
+  Ivy cannot resolve anymore (all dependencies come from repository.springsource.com via
+  an S3 resolver, which no longer exists), so this file replays the same compile/jar/test
+  steps with the Central jars from deps.txt. It lives outside the modules and is not
+  packaged.
+
+  Usage: ant -lib <deps>/ecj -f .github/seal/build.xml -Ddeps.dir=<deps> [-Dtest.filter=A,B] <target>
+-->
+<project name="seal-spring-context" default="all" basedir="../..">
+
+	<property name="version" value="3.0.7.RELEASE"/>
+	<property name="deps.dir" location="${basedir}/.seal-deps"/>
+	<property name="out.dir" location="${basedir}/seal-out"/>
+	<property name="build.compiler" value="org.eclipse.jdt.core.JDTCompilerAdapter"/>
+	<property name="test.vm.args" value="-XX:MaxPermSize=512m -Xmx1024m"/>
+	<property name="test.filter" value=""/>
+
+	<path id="lib.path">
+		<fileset dir="${deps.dir}/lib" includes="*.jar"/>
+	</path>
+
+	<path id="main.path">
+		<pathelement location="org.springframework.core/target/classes"/>
+		<pathelement location="org.springframework.expression/target/classes"/>
+		<pathelement location="org.springframework.beans/target/classes"/>
+		<pathelement location="org.springframework.aop/target/classes"/>
+		<pathelement location="org.springframework.instrument/target/classes"/>
+		<pathelement location="org.springframework.context/target/classes"/>
+		<path refid="lib.path"/>
+	</path>
+
+	<!-- spring-build/standard/common.xml do-compile -->
+	<macrodef name="do-compile">
+		<attribute name="src"/>
+		<attribute name="res"/>
+		<attribute name="out"/>
+		<attribute name="cp"/>
+		<sequential>
+			<mkdir dir="@{out}"/>
+			<javac destdir="@{out}" source="1.5" target="1.5" debug="true" debuglevel="lines,vars,source"
+					includeantruntime="false">
+				<compilerarg line="-enableJavadoc -warn:none"/>
+				<src path="@{src}"/>
+				<include name="**/*.java"/>
+				<include name="*.java"/>
+				<classpath refid="@{cp}"/>
+			</javac>
+			<copy todir="@{out}">
+				<fileset dir="@{src}" erroronmissingdir="false">
+					<exclude name="**/*.java"/>
+					<exclude name="*.java"/>
+				</fileset>
+			</copy>
+			<copy todir="@{out}">
+				<fileset dir="@{res}" erroronmissingdir="false"/>
+			</copy>
+		</sequential>
+	</macrodef>
+
+	<macrodef name="compile-module">
+		<attribute name="m"/>
+		<sequential>
+			<echo message="=== compile org.springframework.@{m}"/>
+			<do-compile src="org.springframework.@{m}/src/main/java" res="org.springframework.@{m}/src/main/resources"
+					out="org.springframework.@{m}/target/classes" cp="main.path"/>
+		</sequential>
+	</macrodef>
+
+	<target name="clean">
+		<delete includeemptydirs="true" quiet="true">
+			<fileset dir="${basedir}" includes="org.springframework.*/target/**"/>
+		</delete>
+		<delete dir="${out.dir}" quiet="true"/>
+	</target>
+
+	<!-- build-spring-framework/build.xml bundle order, limited to what spring-context needs -->
+	<target name="compile">
+		<compile-module m="core"/>
+		<compile-module m="expression"/>
+		<compile-module m="beans"/>
+		<compile-module m="aop"/>
+		<compile-module m="instrument"/>
+		<compile-module m="context"/>
+	</target>
+
+	<target name="jar" depends="compile">
+		<mkdir dir="${out.dir}"/>
+		<jar destfile="${out.dir}/spring-context-${version}.jar" index="true">
+			<fileset dir="org.springframework.context/target/classes"/>
+			<manifest>
+				<attribute name="Bundle-SymbolicName" value="org.springframework.context"/>
+				<attribute name="Bundle-Name" value="Spring Context"/>
+				<attribute name="Bundle-Vendor" value="SpringSource"/>
+				<attribute name="Bundle-ManifestVersion" value="2"/>
+				<attribute name="Bundle-Version" value="${version}"/>
+				<attribute name="Implementation-Title" value="org.springframework.context"/>
+				<attribute name="Implementation-Version" value="${version}"/>
+			</manifest>
+		</jar>
+	</target>
+
+	<!-- spring-build/common/quality.xml test.do + test-run -->
+	<macrodef name="test-module">
+		<attribute name="m"/>
+		<sequential>
+			<echo message="=== test org.springframework.@{m}"/>
+			<path id="test.compile.@{m}">
+				<path refid="main.path"/>
+			</path>
+			<do-compile src="org.springframework.@{m}/src/test/java" res="org.springframework.@{m}/src/test/resources"
+					out="org.springframework.@{m}/target/test-classes" cp="test.compile.@{m}"/>
+			<path id="test.run.@{m}">
+				<pathelement location="org.springframework.@{m}/target/test-classes"/>
+				<path refid="main.path"/>
+			</path>
+			<mkdir dir="${out.dir}/test-results/@{m}"/>
+			<junit forkmode="perBatch" dir="${basedir}/org.springframework.@{m}" haltonerror="false" haltonfailure="false"
+					failureproperty="tests.failed" errorproperty="tests.failed">
+				<jvmarg line="${test.vm.args}"/>
+				<sysproperty key="java.awt.headless" value="true"/>
+				<classpath refid="test.run.@{m}"/>
+				<batchtest fork="yes" todir="${out.dir}/test-results/@{m}">
+					<fileset dir="org.springframework.@{m}/target/test-classes" includes="${test.includes}">
+						<exclude name="**/Abstract*.class"/>
+					</fileset>
+				</batchtest>
+				<formatter type="brief" usefile="false"/>
+				<formatter type="xml"/>
+			</junit>
+		</sequential>
+	</macrodef>
+
+	<target name="test.init">
+		<condition property="test.includes" value="**/*Test.class,**/*Tests.class">
+			<equals arg1="${test.filter}" arg2=""/>
+		</condition>
+		<!-- test.filter = comma-separated test class simple names -->
+		<loadresource property="test.includes">
+			<propertyresource name="test.filter"/>
+			<filterchain>
+				<tokenfilter>
+					<replaceregex pattern="\s*,\s*" replace=".class,**/" flags="g"/>
+					<replaceregex pattern="^(.*)$" replace="**/\1.class"/>
+				</tokenfilter>
+			</filterchain>
+		</loadresource>
+		<echo message="test includes: ${test.includes}"/>
+	</target>
+
+	<target name="test" depends="compile, test.init">
+		<test-module m="core"/>
+		<test-module m="beans"/>
+		<test-module m="context"/>
+		<fail if="tests.failed" message="Test failures or errors - see the junit output above"/>
+	</target>
+
+	<target name="all" depends="jar, test"/>
+</project>
