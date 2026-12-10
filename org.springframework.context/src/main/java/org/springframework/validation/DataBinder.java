@@ -422,10 +422,9 @@ public class DataBinder implements PropertyEditorRegistry, TypeConverter {
 	 * well as direct equality.
 	 * <p>The default implementation of this method stores disallowed field patterns
 	 * in {@linkplain PropertyAccessorUtils#canonicalPropertyName(String) canonical}
-	 * form. The default implementation also transforms disallowed field patterns to
-	 * {@linkplain String#toLowerCase() lowercase} to support case-insensitive pattern
-	 * matching in {@link #isAllowed}. Subclasses which override this method must
-	 * therefore take both of these transformations into account.
+	 * form, and subsequently pattern matching in {@link #isAllowed} is case-insensitive.
+	 * Subclasses which override this method must therefore take this transformation
+	 * into account.
 	 * <p>More sophisticated matching can be implemented by overriding the
 	 * {@link #isAllowed} method.
 	 * <p>Alternatively, specify a list of <i>allowed</i> field patterns.
@@ -441,7 +440,7 @@ public class DataBinder implements PropertyEditorRegistry, TypeConverter {
 		else {
 			String[] fieldPatterns = new String[disallowedFields.length];
 			for (int i = 0; i < fieldPatterns.length; i++) {
-				fieldPatterns[i] = PropertyAccessorUtils.canonicalPropertyName(disallowedFields[i]).toLowerCase();
+				fieldPatterns[i] = PropertyAccessorUtils.canonicalPropertyName(disallowedFields[i]);
 			}
 			this.disallowedFields = fieldPatterns;
 		}
@@ -664,7 +663,80 @@ public class DataBinder implements PropertyEditorRegistry, TypeConverter {
 		String[] allowed = getAllowedFields();
 		String[] disallowed = getDisallowedFields();
 		return ((ObjectUtils.isEmpty(allowed) || PatternMatchUtils.simpleMatch(allowed, field)) &&
-				(ObjectUtils.isEmpty(disallowed) || !PatternMatchUtils.simpleMatch(disallowed, field.toLowerCase())));
+				(ObjectUtils.isEmpty(disallowed) || !simpleMatchIgnoreCase(disallowed, field)));
+	}
+
+	/**
+	 * Variant of {@link PatternMatchUtils#simpleMatch(String[], String)} that
+	 * ignores upper/lower case, independent of the default {@link java.util.Locale}.
+	 * @param patterns the patterns to match against
+	 * @param str the String to match
+	 * @return whether the String matches any of the given patterns
+	 */
+	private static boolean simpleMatchIgnoreCase(String[] patterns, String str) {
+		if (patterns != null) {
+			for (String pattern : patterns) {
+				if (simpleMatchIgnoreCase(pattern, str)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Variant of {@link PatternMatchUtils#simpleMatch(String, String)} that
+	 * ignores upper/lower case, independent of the default {@link java.util.Locale}.
+	 * @param pattern the pattern to match against
+	 * @param str the String to match
+	 * @return whether the String matches the given pattern
+	 */
+	private static boolean simpleMatchIgnoreCase(String pattern, String str) {
+		if (pattern == null || str == null) {
+			return false;
+		}
+
+		int firstIndex = pattern.indexOf('*');
+		if (firstIndex == -1) {
+			return pattern.equalsIgnoreCase(str);
+		}
+
+		if (firstIndex == 0) {
+			if (pattern.length() == 1) {
+				return true;
+			}
+			int nextIndex = pattern.indexOf('*', 1);
+			if (nextIndex == -1) {
+				String part = pattern.substring(1);
+				return (str.length() >= part.length() &&
+						str.regionMatches(true, str.length() - part.length(), part, 0, part.length()));
+			}
+			String part = pattern.substring(1, nextIndex);
+			if (part.length() == 0) {
+				return simpleMatchIgnoreCase(pattern.substring(nextIndex), str);
+			}
+			int partIndex = indexOfIgnoreCase(str, part, 0);
+			while (partIndex != -1) {
+				if (simpleMatchIgnoreCase(pattern.substring(nextIndex), str.substring(partIndex + part.length()))) {
+					return true;
+				}
+				partIndex = indexOfIgnoreCase(str, part, partIndex + 1);
+			}
+			return false;
+		}
+
+		return (str.length() >= firstIndex &&
+				pattern.regionMatches(true, 0, str, 0, firstIndex) &&
+				simpleMatchIgnoreCase(pattern.substring(firstIndex), str.substring(firstIndex)));
+	}
+
+	private static int indexOfIgnoreCase(String str, String part, int startIndex) {
+		for (int i = startIndex; i <= (str.length() - part.length()); i++) {
+			if (str.regionMatches(true, i, part, 0, part.length())) {
+				return i;
+			}
+		}
+		return -1;
 	}
 
 	/**

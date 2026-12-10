@@ -33,6 +33,7 @@ import java.util.ListIterator;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 
 import junit.framework.TestCase;
@@ -635,6 +636,85 @@ public class DataBinderTests extends TestCase {
 		assertEquals(2, disallowedFields.length);
 		assertTrue(ObjectUtils.containsElement(disallowedFields, "someMap[key3]"));
 		assertTrue(ObjectUtils.containsElement(disallowedFields, "someMap[key4]"));
+	}
+
+	public void testBindingWithDisallowedMapFieldsIsCaseInsensitiveInTurkishLocale() throws Exception {
+		Locale defaultLocale = Locale.getDefault();
+		Locale.setDefault(new Locale("tr", "TR"));
+		try {
+			TestBean rod = new TestBean(new TreeMap<String, Object>(String.CASE_INSENSITIVE_ORDER));
+			DataBinder binder = new DataBinder(rod);
+			binder.setDisallowedFields(new String[] {"someMap[title]", "someMap[ID]"});
+			MutablePropertyValues pvs = new MutablePropertyValues();
+			pvs.add("someMap[name]", "Rod");
+			pvs.add("someMap[TITLE]", "Admin");
+			pvs.add("someMap[id]", "42");
+
+			binder.bind(pvs);
+			binder.close();
+			assertEquals(1, rod.getSomeMap().size());
+			assertEquals("Rod", rod.getSomeMap().get("name"));
+			assertNull("did not bind title", rod.getSomeMap().get("title"));
+			assertNull("did not bind id", rod.getSomeMap().get("ID"));
+			String[] disallowedFields = binder.getBindingResult().getSuppressedFields();
+			assertEquals(2, disallowedFields.length);
+			assertTrue(ObjectUtils.containsElement(disallowedFields, "someMap[TITLE]"));
+			assertTrue(ObjectUtils.containsElement(disallowedFields, "someMap[id]"));
+		}
+		finally {
+			Locale.setDefault(defaultLocale);
+		}
+	}
+
+	public void testBindingWithDisallowedMapFieldsIsCaseInsensitiveForSpecialCharacters() throws Exception {
+		TestBean rod = new TestBean(new TreeMap<String, Object>(String.CASE_INSENSITIVE_ORDER));
+		DataBinder binder = new DataBinder(rod);
+		binder.setDisallowedFields(new String[] {"someMap[title]", "someMap[city]"});
+		MutablePropertyValues pvs = new MutablePropertyValues();
+		pvs.add("someMap[name]", "Rod");
+		// LATIN CAPITAL LETTER I WITH DOT ABOVE
+		pvs.add("someMap[t\u0130tle]", "Admin");
+		// LATIN SMALL LETTER DOTLESS I
+		pvs.add("someMap[c\u0131ty]", "Ankara");
+
+		binder.bind(pvs);
+		binder.close();
+		assertEquals(1, rod.getSomeMap().size());
+		assertEquals("Rod", rod.getSomeMap().get("name"));
+		assertNull("did not bind title", rod.getSomeMap().get("title"));
+		assertNull("did not bind city", rod.getSomeMap().get("city"));
+		String[] disallowedFields = binder.getBindingResult().getSuppressedFields();
+		assertEquals(2, disallowedFields.length);
+		assertTrue(ObjectUtils.containsElement(disallowedFields, "someMap[t\u0130tle]"));
+		assertTrue(ObjectUtils.containsElement(disallowedFields, "someMap[c\u0131ty]"));
+	}
+
+	public void testDisallowedFieldsPatternMatchingIgnoresCase() throws Exception {
+		DataBinder binder = new DataBinder(new TestBean());
+		binder.setDisallowedFields(new String[] {"abC", "geT*", "*TeSt", "*stuff*", "on*Event", "big**Deal"});
+
+		assertFalse(binder.isAllowed("Abc"));
+		assertFalse(binder.isAllowed("GetMe"));
+		assertFalse(binder.isAllowed("getMeTesT"));
+		assertFalse(binder.isAllowed("getStuffTest"));
+		assertFalse(binder.isAllowed("StuffTest"));
+		assertFalse(binder.isAllowed("getStuff"));
+		assertFalse(binder.isAllowed("Stuff"));
+		assertFalse(binder.isAllowed("OnMyEvenT"));
+		assertFalse(binder.isAllowed("OnEvenT"));
+		assertFalse(binder.isAllowed("BIGdeal"));
+
+		assertTrue(binder.isAllowed("ab"));
+		assertTrue(binder.isAllowed("setMe"));
+		assertTrue(binder.isAllowed("setMeTests"));
+		assertTrue(binder.isAllowed("stuf"));
+		assertTrue(binder.isAllowed("onEven"));
+		assertTrue(binder.isAllowed("bigIdea"));
+
+		binder = new DataBinder(new TestBean());
+		binder.setAllowedFields(new String[] {"name"});
+		assertTrue(binder.isAllowed("name"));
+		assertFalse(binder.isAllowed("NAME"));
 	}
 
 	/**
