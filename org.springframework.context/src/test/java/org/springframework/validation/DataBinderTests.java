@@ -56,6 +56,7 @@ import org.springframework.core.convert.support.ConversionServiceFactory;
 import org.springframework.format.Formatter;
 import org.springframework.format.number.NumberFormatter;
 import org.springframework.format.support.FormattingConversionService;
+import org.springframework.util.ObjectUtils;
 import org.springframework.util.StringUtils;
 
 /**
@@ -512,18 +513,41 @@ public class DataBinderTests extends TestCase {
 	public void testBindingWithDisallowedFields() throws Exception {
 		TestBean rod = new TestBean();
 		DataBinder binder = new DataBinder(rod);
-		binder.setDisallowedFields(new String[] {"age"});
+		binder.setDisallowedFields(new String[] {" ", "\t", "favouriteColour", null, "age"});
 		MutablePropertyValues pvs = new MutablePropertyValues();
 		pvs.add("name", "Rod");
 		pvs.add("age", "32x");
+		pvs.add("favouriteColour", "BLUE");
 
 		binder.bind(pvs);
 		binder.close();
 		assertTrue("changed name correctly", rod.getName().equals("Rod"));
 		assertTrue("did not change age", rod.getAge() == 0);
+		assertNull("did not change favourite colour", rod.getFavouriteColour());
 		String[] disallowedFields = binder.getBindingResult().getSuppressedFields();
-		assertEquals(1, disallowedFields.length);
-		assertEquals("age", disallowedFields[0]);
+		assertEquals(2, disallowedFields.length);
+		assertTrue(ObjectUtils.containsElement(disallowedFields, "age"));
+		assertTrue(ObjectUtils.containsElement(disallowedFields, "favouriteColour"));
+	}
+
+	public void testBindingWithDisallowedFieldsIsCaseInsensitive() throws Exception {
+		TestBean rod = new TestBean(new TestBean());
+		DataBinder binder = new DataBinder(rod);
+		binder.setDisallowedFields(new String[] {"age", "spouse.*"});
+		MutablePropertyValues pvs = new MutablePropertyValues();
+		pvs.add("name", "Rod");
+		pvs.add("Age", "32");
+		pvs.add("Spouse.name", "Kerry");
+
+		binder.bind(pvs);
+		binder.close();
+		assertTrue("changed name correctly", rod.getName().equals("Rod"));
+		assertTrue("did not change age", rod.getAge() == 0);
+		assertNull("did not change spouse name", rod.getSpouse().getName());
+		String[] disallowedFields = binder.getBindingResult().getSuppressedFields();
+		assertEquals(2, disallowedFields.length);
+		assertTrue(ObjectUtils.containsElement(disallowedFields, "Age"));
+		assertTrue(ObjectUtils.containsElement(disallowedFields, "Spouse.name"));
 	}
 
 	public void testBindingWithAllowedAndDisallowedFields() throws Exception {
@@ -548,7 +572,7 @@ public class DataBinderTests extends TestCase {
 		TestBean rod = new TestBean();
 		DataBinder binder = new DataBinder(rod);
 		binder.setAllowedFields(new String[] {"name", "age"});
-		binder.setDisallowedFields(new String[] {"age"});
+		binder.setDisallowedFields(new String[] {"AGE"});
 		MutablePropertyValues pvs = new MutablePropertyValues();
 		pvs.add("name", "Rod");
 		pvs.add("age", "32x");
@@ -592,7 +616,7 @@ public class DataBinderTests extends TestCase {
 		TestBean rod = new TestBean();
 		DataBinder binder = new DataBinder(rod);
 		binder.setAllowedFields(new String[] {"someMap[key1]", "someMap[key2]"});
-		binder.setDisallowedFields(new String[] {"someMap['key3']", "someMap[key4]"});
+		binder.setDisallowedFields(new String[] {"someMap['KEY3']", "SomeMap[key4]"});
 
 		MutablePropertyValues pvs = new MutablePropertyValues();
 		pvs.add("someMap[key1]", "value1");
@@ -602,14 +626,15 @@ public class DataBinderTests extends TestCase {
 
 		binder.bind(pvs);
 		binder.close();
+		assertEquals(2, rod.getSomeMap().size());
 		assertEquals("value1", rod.getSomeMap().get("key1"));
 		assertEquals("value2", rod.getSomeMap().get("key2"));
 		assertNull(rod.getSomeMap().get("key3"));
 		assertNull(rod.getSomeMap().get("key4"));
 		String[] disallowedFields = binder.getBindingResult().getSuppressedFields();
 		assertEquals(2, disallowedFields.length);
-		assertEquals("someMap[key3]", disallowedFields[0]);
-		assertEquals("someMap[key4]", disallowedFields[1]);
+		assertTrue(ObjectUtils.containsElement(disallowedFields, "someMap[key3]"));
+		assertTrue(ObjectUtils.containsElement(disallowedFields, "someMap[key4]"));
 	}
 
 	/**
